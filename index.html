@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>স্কুল ম্যানেজার · School Manager Pro v5.21 Modern Dashboard</title>
-<meta name="description" content="School Manager Pro 5.6: offline-first school routine, teacher and student attendance, substitution, fees, results and local backup. Data is stored on this device unless cloud sync is separately configured.">
-<meta name="version" content="5.21-MODERN-DASHBOARD">
+<title>স্কুল ম্যানেজার · School Manager Pro v5.22 Modern Dashboard</title>
+<meta name="description" content="School Manager Pro 5.22: offline-first school routine, teacher and student attendance, substitution, fees, results and local backup. Data is stored on this device unless cloud sync is separately configured.">
+<meta name="version" content="5.22-MODERN-DASHBOARD">
 <!-- Fast offline startup: use installed system fonts; no external font download required. -->
 <style>
 /* Palette: blackboard, chalk yellow, and the blue and red ink of a school register */
@@ -796,6 +796,10 @@ body.dark .bottom{background:rgba(17,24,39,.95)}
 @media(max-width:560px){.dash-shortcuts{padding:12px;border-radius:14px}.dash-shortcut-grid{gap:7px}.dash-shortcut{padding:9px 8px;gap:7px}.ds-icon{width:33px;height:33px;flex-basis:33px;border-radius:10px;font-size:18px}.dash-shortcut b{font-size:11px}.dash-shortcut small{font-size:9px}.figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 @media(prefers-reduced-motion:reduce){.dash-shortcut{transition:none}}
 </style>
+<style id="v5-22-fixes">
+/* Phone: show messages above the bottom menu and the round action button instead of covering them */
+@media(max-width:760px){#toast{bottom:calc(140px + env(safe-area-inset-bottom))}}
+</style>
 
 </head>
 <body>
@@ -813,8 +817,8 @@ body.dark .bottom{background:rgba(17,24,39,.95)}
 <script defer>
 'use strict';
 const PACKAGED=true;
-const APP_VERSION='5.21-MODERN-DASHBOARD';
-const APP_BUILD='2026-12-09';
+const APP_VERSION='5.22-MODERN-DASHBOARD';
+const APP_BUILD='2026-12-10';
 const SEED=(()=>{
 // Existing installations already have their own school data. Do not construct
 // the large demo timetable again on every launch.
