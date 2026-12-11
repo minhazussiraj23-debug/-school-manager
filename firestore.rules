@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// School Manager Pro — Firestore security rules
+//
+// কীভাবে চালু করবেন / How to publish:
+//   Firebase Console → Firestore Database → Rules → এই ফাইলের সব লেখা পেস্ট করুন → Publish
+//   Firebase Console → Firestore Database → Rules → paste this whole file → Publish
+//
+// What the app stores:
+//   schools/{schoolId}/members/{uid}     one doc per account: { uid, email, schoolId, role, teacherId, createdAt }
+//                                        role is 'pending' (new), 'teacher' (approved) or 'admin'
+//   schools/{schoolId}/private/snapshot  the whole school's data (cloud backup), admin only
+//
+// The first admin: create the account in the app, then in Firebase Console open
+// schools/{schoolId}/members/{uid} and change role from 'pending' to 'admin' by hand.
+//
+// Cloud Functions (setTeacherPin, registerTeacherDevice, publishWeekSchedule) use the
+// Admin SDK, which is not limited by these rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberDoc(schoolId) {
+      return /databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid);
+    }
+
+    function isAdmin(schoolId) {
+      return signedIn()
+        && exists(memberDoc(schoolId))
+        && get(memberDoc(schoolId)).data.role == 'admin';
+    }
+
+    match /schools/{schoolId}/members/{uid} {
+      // A person can read their own account; an admin can read every account of the school.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin(schoolId));
+
+      // A new account can only create itself, and only as 'pending'.
+      // Nobody can make themselves admin or teacher from the app.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.schoolId == schoolId
+        && request.resource.data.role == 'pending';
+
+      // Only an admin can approve, change a role or remove an account.
+      allow update, delete: if isAdmin(schoolId);
+    }
+
+    match /schools/{schoolId}/private/{docId} {
+      // The full school backup: students, fees, attendance. Admins only.
+      allow read, write: if isAdmin(schoolId);
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
