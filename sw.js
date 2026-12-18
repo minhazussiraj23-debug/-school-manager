@@ -1,133 +1,128 @@
-/* School Manager Pro service worker
- *
- * Pages (index.html) are fetched from the network first, so every phone gets the
- * newest version as soon as it is online. If the network is slow or offline, the
- * saved copy opens instead, so the app still works without internet.
- * Icons and other small files open from the saved copy and refresh in the background.
- *
- * Changing CACHE_NAME is no longer required for updates, but it is still a good
- * habit to change it together with APP_VERSION in index.html.
- */
-const CACHE_NAME = 'school-manager-v5.25';
-const ASSETS = [
-  './',
-  './index.html',
-  './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png'
-];
-const NETWORK_TIMEOUT_MS = 3000;
+/* School Manager Pro — Service Worker
+   Background class alerts + offline shell.
+   Timers in a SW are best-effort on mobile (OS may suspend), but they keep working
+   longer than a killed page and reliably show system notifications. */
+const SW_VERSION = 'sm-sw-v10.13-class-alarms';
+const SHELL_CACHE = SW_VERSION + '-shell';
 
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(cache =>
-      // Fetch fresh copies (bypass the browser's HTTP cache) so a new install never stores an old page.
-      Promise.all(ASSETS.map(url =>
-        fetch(new Request(url, { cache: 'reload' }))
-          .then(res => { if (res.ok) return cache.put(url, res); })
-          .catch(() => {})
-      ))
-    )
-  );
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(SHELL_CACHE);
+      await cache.addAll(['./', './sw.js'].filter(Boolean));
+    } catch (e) {}
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('school-manager-') && k !== CACHE_NAME).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith('sm-sw-') && k !== SHELL_CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
-function isPageRequest(request, url) {
-  return request.mode === 'navigate' ||
-    url.pathname.endsWith('/') ||
-    url.pathname.endsWith('.html');
-}
-
-// Network first, with a time limit; falls back to the saved copy.
-function networkFirst(event) {
-  const request = event.request;
-  let saving = Promise.resolve();
-  const fromNetwork = fetch(request).then(res => {
-    if (res && res.ok && res.type === 'basic') {
-      const copy = res.clone();
-      saving = caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-    }
-    return res;
-  });
-  // Keep the service worker alive until the network copy has been saved.
-  event.waitUntil(fromNetwork.then(() => saving).catch(() => {}));
-
-  const fromCache = () => caches.match(request, { ignoreSearch: true })
-    .then(hit => hit || caches.match('./index.html'));
-
-  const timeout = new Promise(resolve => setTimeout(resolve, NETWORK_TIMEOUT_MS));
-
-  return Promise.race([fromNetwork.catch(() => null), timeout.then(() => 'timeout')])
-    .then(result => {
-      if (result && result !== 'timeout' && result.status < 500) return result;
-      // Slow, offline or server error: open the saved copy, or wait for the network if nothing is saved.
-      return fromCache().then(hit => hit || fromNetwork);
-    });
-}
-
-// Saved copy first, refreshed in the background.
-function staleWhileRevalidate(event) {
-  const request = event.request;
-  return caches.open(CACHE_NAME).then(cache =>
-    cache.match(request, { ignoreSearch: true }).then(cached => {
-      const refresh = fetch(request).then(res => {
-        if (res && res.ok && res.type === 'basic') {
-          return cache.put(request, res.clone()).then(() => res, () => res);
-        }
-        return res;
-      });
-      if (cached) {
-        event.waitUntil(refresh.catch(() => {}));
-        return cached;
-      }
-      return refresh;
-    })
-  );
-}
-
-self.addEventListener('fetch', event => {
-  const request = event.request;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  // Leave other websites (for example Firebase, Google Maps) to the browser.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-
-  if (isPageRequest(request, url)) {
-    event.respondWith(networkFirst(event));
-  } else {
-    event.respondWith(staleWhileRevalidate(event));
-  }
-});
-
-self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'SHOW_CLASS_ALERT') {
-    self.registration.showNotification(event.data.title || 'School Manager', {
-      body: event.data.body || '',
-      icon: 'icon-192.png',
-      tag: event.data.tag || 'sm-class-alert',
-      requireInteraction: true
-    });
-  }
-});
-
-// Tapping a class alert opens the app (or brings it to the front).
-self.addEventListener('notificationclick', event => {
-  event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      for (const client of list) {
-        if ('focus' in client) return client.focus();
+  event.respondWith((async () => {
+    try {
+      const net = await fetch(req);
+      return net;
+    } catch (e) {
+      const cached = await caches.match(req);
+      if (cached) return cached;
+      if (req.mode === 'navigate') {
+        const fallback = await caches.match('./') || await caches.match('/index.html');
+        if (fallback) return fallback;
       }
-      return self.clients.openWindow('./');
-    })
-  );
+      throw e;
+    }
+  })());
 });
+
+/** @type {Map<string, number>} */
+const armedTimers = new Map();
+
+function clearArmed() {
+  for (const id of armedTimers.values()) {
+    try { clearTimeout(id); } catch (e) {}
+  }
+  armedTimers.clear();
+}
+
+async function showClassNotification(title, body, tag, kind) {
+  const options = {
+    body: body || '',
+    tag: tag || ('sm-class-' + Date.now()),
+    renotify: true,
+    requireInteraction: true,
+    vibrate: kind === 'end' ? [300, 150, 300] : [400, 180, 400, 180, 600],
+    data: { url: self.registration.scope, kind: kind || 'start' },
+    badge: undefined,
+    icon: undefined,
+    silent: false
+  };
+  try {
+    await self.registration.showNotification(String(title || 'School Manager'), options);
+  } catch (e) {
+    // Older WebViews may reject some option keys
+    try {
+      await self.registration.showNotification(String(title || 'School Manager'), {
+        body: body || '',
+        tag: options.tag,
+        renotify: true,
+        requireInteraction: true,
+        data: options.data
+      });
+    } catch (e2) {}
+  }
+}
+
+function armEvent(ev) {
+  if (!ev || !ev.at || !ev.key) return;
+  const delay = Number(ev.at) - Date.now();
+  if (delay < -90000) return; // more than 90s in the past — skip
+  if (armedTimers.has(ev.key)) {
+    try { clearTimeout(armedTimers.get(ev.key)); } catch (e) {}
+    armedTimers.delete(ev.key);
+  }
+  // Cap individual delay; chain will re-arm when page wakes
+  const wait = Math.max(0, Math.min(delay, 6 * 60 * 60 * 1000));
+  const id = setTimeout(async () => {
+    armedTimers.delete(ev.key);
+    // Re-check clock so late-firing timers still make sense within a small window
+    const skew = Date.now() - Number(ev.at);
+    if (skew > 3 * 60 * 1000) return;
+    await showClassNotification(ev.title, ev.body, ev.tag || ev.key, ev.kind);
+  }, wait);
+  armedTimers.set(ev.key, id);
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type === 'SHOW_CLASS_ALERT') {
+    event.waitUntil(showClassNotification(data.title, data.body, data.tag, data.kind));
+    return;
+  }
+  if (data.type === 'SCHEDULE_CLASS_ALERTS') {
+    clearArmed();
+    const events = Array.isArray(data.events) ? data.events : [];
+    for (const ev of events) armEvent(ev);
+    // Acknowledge
+    if (event.source && event.source.postMessage) {
+      try { event.source.postMessage({ type: 'CLASS_ALERTS_ARMED', count: events.length }); } catch (e) {}
+    }
+    return;
+  }
+  if (data.type === 'CLEAR_CLASS_ALERTS') {
+    clearArmed();
+    return;
+  }
+  if (data.type === 'PING') {
+    if (event.source && event.source.postMessage) {
+      try { event.sou
+... 
