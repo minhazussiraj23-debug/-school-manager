@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-  with:
-    ref: main
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
@@ -84,4 +84,6 @@ jobs:
           tag_name: apk-${{ github.run_number }}
           name: School Manager APK ${{ github.run_number }}
           files: School-Manager.apk
+
+
 
