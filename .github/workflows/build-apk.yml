@@ -10,7 +10,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - {uses: actions/checkout@v4, with: {ref: main}}
+      - name: Download repository files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o repo.tar.gz "https://api.github.com/repos/${{ github.repository }}/tarball/main"
+          tar -xzf repo.tar.gz --strip-components=1
+          ls -la
 
       - uses: actions/setup-node@v4
         with:
