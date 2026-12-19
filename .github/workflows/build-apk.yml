@@ -10,13 +10,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Download repository files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o repo.tar.gz "https://api.github.com/repos/${{ github.repository }}/tarball/main"
-          tar -xzf repo.tar.gz --strip-components=1
-          ls -la
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
@@ -38,7 +32,7 @@ jobs:
       - name: Create Capacitor project
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/app@6
           echo '{"appId":"com.raninagar.schoolmanager","appName":"School Manager","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
           npx cap add android
 
@@ -88,3 +82,4 @@ jobs:
           tag_name: apk-${{ github.run_number }}
           name: School Manager APK ${{ github.run_number }}
           files: School-Manager.apk
+
